@@ -1,0 +1,16 @@
+[Unit]
+Description=Local voice assistant (wake-word, Whisper, Ollama, Piper)
+After=graphical-session.target sound.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PROJECT_DIR@/.venv/bin/python -m voiceassistant
+Restart=on-failure
+RestartSec=3
+# Inherit DBUS/Wayland from the user session so notify-send and audio work.
+PassEnvironment=DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR WAYLAND_DISPLAY DISPLAY
+
+[Install]
+WantedBy=default.target

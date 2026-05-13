@@ -1,0 +1,46 @@
+wake:
+  phrase: hey_jarvis
+  threshold: 0.5
+  cooldown_seconds: 1.0
+
+stt:
+  model: base.en
+  device: cuda
+  compute_type: float16
+  language: en
+
+nlu:
+  ollama_host: http://localhost:11434
+  model: qwen2.5:3b-instruct
+  timeout_seconds: 15
+
+tts:
+  voice_model: en_US-amy-medium
+  speed: 1.0
+  enabled: true
+
+audio:
+  sample_rate: 16000
+  frame_ms: 80
+  input_device: null
+  output_device: null
+  max_utterance_seconds: 12
+  end_silence_ms: 700
+
+actions:
+  notes_path: ~/notes/voice.md
+  allow_shell: false
+  shell_allowlist: []
+  app_aliases:
+    firefox: firefox
+    browser: firefox
+    terminal: kitty
+    editor: code
+    files: nautilus
+    music: spotify
+
+storage:
+  db_path: ~/.local/share/voiceassistant/state.db
+
+logging:
+  level: INFO

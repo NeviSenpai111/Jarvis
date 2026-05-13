@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(nvidia-smi --query-gpu=name --format=csv,noheader)",
+      "Bash(chmod +x *)"
+    ]
+  }
+}
