@@ -56,9 +56,24 @@ class Earcons:
 
 
 async def play_pcm(pcm: np.ndarray, sample_rate: int, device: str | int | None = None) -> None:
-    """Play int16 PCM and block until finished (run off the event loop)."""
+    """Play int16 PCM and block until finished (run off the event loop).
+
+    Capped at audio-length + 10 s so a wedged PipeWire client can't hang the
+    whole assistant. We can't actually kill the worker thread, but the
+    coroutine returns and the pipeline recovers."""
 
     def _blocking() -> None:
         sd.play(pcm, sample_rate, device=device, blocking=True)
 
-    await asyncio.to_thread(_blocking)
+    expected_seconds = max(1.0, pcm.size / float(sample_rate))
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(_blocking),
+            timeout=expected_seconds + 10.0,
+        )
+    except asyncio.TimeoutError:
+        log.error("audio playback exceeded expected duration; abandoning")
+        try:
+            sd.stop()
+        except Exception:
+            pass

@@ -22,12 +22,19 @@ SUPPORTED_INTENTS = (
     "set_timer",
     "set_reminder",
     "take_note",
+    "read_note",
     "launch_app",
     "set_volume",
     "set_brightness",
     "lock_screen",
     "run_shell",
     "open_url",
+    "media_control",
+    "get_time",
+    "get_date",
+    "manage_scheduled",
+    "suspend_system",
+    "take_screenshot",
     "unknown",
 )
 
@@ -41,27 +48,49 @@ Convert the user's transcribed utterance into JSON with exactly these keys:
   - "spoken_reply": short, friendly confirmation in the first person, max 1 sentence
 
 Current local datetime: {now.isoformat(timespec="seconds")}.
-Known app aliases for launch_app: {aliases}.
+Known app aliases (use these when they match): {aliases}.
+For other apps the user names (Steam, Discord, OBS, Blender, VS Code, ...),
+pass the spoken name lowercased into the `app` slot — the dispatcher will
+search installed binaries and .desktop files.
 
 Slot schemas:
-  set_timer       {{"duration_seconds": int}}
-  set_reminder    {{"when": ISO-8601 local datetime, "text": string}}
-  take_note       {{"text": string}}
-  launch_app      {{"app": string (must be one of the known aliases)}}
-  set_volume      {{"percent": int 0..100}}
-  set_brightness  {{"percent": int 0..100}}
-  lock_screen     {{}}
-  run_shell       {{"command": string}}
-  open_url        {{"url": string}}
-  unknown         {{}}
+  set_timer         {{"duration_seconds": int}}
+  set_reminder      {{"when": ISO-8601 local datetime, "text": string}}
+  take_note         {{"text": string}}
+  read_note         {{"count": int, default 1, max 5}}
+  launch_app        {{"app": string (must be one of the known aliases)}}
+  set_volume        {{"percent": int 0..100}}
+  set_brightness    {{"percent": int 0..100}}
+  lock_screen       {{}}
+  run_shell         {{"command": string}}
+  open_url          {{"url": string}}
+  media_control     {{"action": one of "play" | "pause" | "play_pause" | "next" | "previous" | "stop"}}
+  get_time          {{}}
+  get_date          {{}}
+  manage_scheduled  {{"operation": one of "list" | "cancel" | "cancel_all" | "time_left",
+                     "kind": "timer" | "reminder" | "both" (optional, default "both")}}
+  suspend_system    {{}}
+  take_screenshot   {{}}
+  unknown           {{}}
 
 Rules:
   - Output ONLY valid JSON. No prose, no markdown fences.
   - Resolve relative times against "Current local datetime".
   - If the utterance does not clearly match any intent, return "unknown".
-  - Never invent app names; only use ones from the alias list.
+  - For launch_app, prefer an alias when one matches; otherwise pass the
+    spoken app name lowercased into the slot (the dispatcher resolves it).
   - For run_shell, refuse anything that looks dangerous (rm -rf, dd, shutdown,
     sudo, curl|sh, etc.) by returning "unknown" instead.
+  - "pause the music", "play", "skip this song", "next track" all map to
+    media_control with the appropriate action.
+  - "what time is it" -> get_time; "what's the date" / "what day is it" -> get_date.
+  - "cancel my timer" / "stop the timer" -> manage_scheduled with operation=cancel,
+    kind=timer. "how long left on my timer" -> operation=time_left, kind=timer.
+    "what are my reminders" -> operation=list, kind=reminder.
+  - "go to sleep" / "suspend the computer" -> suspend_system. Distinguish from
+    "set a timer", "lock the screen", or media "pause" - those are NOT suspend.
+  - "take a screenshot" / "screenshot" -> take_screenshot.
+  - "what was my last note" / "read my notes" -> read_note.
 
 Examples:
   "set a timer for ten minutes"
@@ -70,6 +99,26 @@ Examples:
     -> {{"intent":"set_reminder","slots":{{"when":"<today>T15:00:00","text":"call mom"}},"spoken_reply":"I'll remind you at 3 PM."}}
   "open firefox"
     -> {{"intent":"launch_app","slots":{{"app":"firefox"}},"spoken_reply":"Opening Firefox."}}
+  "open steam"
+    -> {{"intent":"launch_app","slots":{{"app":"steam"}},"spoken_reply":"Opening Steam."}}
+  "launch discord"
+    -> {{"intent":"launch_app","slots":{{"app":"discord"}},"spoken_reply":"Opening Discord."}}
+  "pause"
+    -> {{"intent":"media_control","slots":{{"action":"pause"}},"spoken_reply":"Paused."}}
+  "skip this song"
+    -> {{"intent":"media_control","slots":{{"action":"next"}},"spoken_reply":"Skipping."}}
+  "what time is it"
+    -> {{"intent":"get_time","slots":{{}},"spoken_reply":""}}
+  "cancel my timer"
+    -> {{"intent":"manage_scheduled","slots":{{"operation":"cancel","kind":"timer"}},"spoken_reply":"Cancelled."}}
+  "how long left on my timer"
+    -> {{"intent":"manage_scheduled","slots":{{"operation":"time_left","kind":"timer"}},"spoken_reply":""}}
+  "go to sleep"
+    -> {{"intent":"suspend_system","slots":{{}},"spoken_reply":"Going to sleep."}}
+  "take a screenshot"
+    -> {{"intent":"take_screenshot","slots":{{}},"spoken_reply":""}}
+  "read my last note"
+    -> {{"intent":"read_note","slots":{{"count":1}},"spoken_reply":""}}
 """
 
 

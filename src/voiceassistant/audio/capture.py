@@ -47,7 +47,10 @@ class AudioCapture:
 
     def _callback(self, indata, frames, time_info, status) -> None:
         if status:
-            log.debug("input status: %s", status)
+            # PortAudio surfaces device disruptions (overflow / input
+            # underflow / device removed) here. Surface at WARNING so we
+            # can tell if launching another app kicked our mic stream.
+            log.warning("input status: %s", status)
         if self._muted or self._loop is None:
             return
         pcm = indata[:, 0].copy()

@@ -70,7 +70,16 @@ class PiperTTS:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await proc.communicate(text.encode("utf-8"))
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(text.encode("utf-8")),
+                timeout=20.0,
+            )
+        except asyncio.TimeoutError:
+            log.error("piper timed out synthesizing %d chars", len(text))
+            proc.kill()
+            await proc.wait()
+            return np.zeros(0, dtype=np.int16)
         if proc.returncode != 0:
             log.error("piper failed (rc=%d): %s", proc.returncode, stderr.decode(errors="ignore"))
             return np.zeros(0, dtype=np.int16)

@@ -85,3 +85,77 @@ class Storage:
             (fired_at.isoformat(), item_id),
         )
         await self.db.commit()
+
+    async def list_pending(self, kind: str | None = None) -> list[ScheduledItem]:
+        if kind is None:
+            cur = await self.db.execute(
+                "SELECT id, kind, text, fires_at FROM scheduled "
+                "WHERE fired_at IS NULL ORDER BY fires_at"
+            )
+        else:
+            cur = await self.db.execute(
+                "SELECT id, kind, text, fires_at FROM scheduled "
+                "WHERE fired_at IS NULL AND kind = ? ORDER BY fires_at",
+                (kind,),
+            )
+        rows = await cur.fetchall()
+        return [
+            ScheduledItem(
+                id=row[0],
+                kind=row[1],
+                text=row[2],
+                fires_at=datetime.fromisoformat(row[3]),
+            )
+            for row in rows
+        ]
+
+    async def cancel_pending(self, kind: str | None = None) -> int:
+        """Soft-delete pending items by marking them fired. Returns count.
+
+        We don't hard-delete so history is preserved for debugging."""
+        marker = datetime.now().isoformat()
+        if kind is None:
+            cur = await self.db.execute(
+                "UPDATE scheduled SET fired_at = ? WHERE fired_at IS NULL",
+                (marker,),
+            )
+        else:
+            cur = await self.db.execute(
+                "UPDATE scheduled SET fired_at = ? WHERE fired_at IS NULL AND kind = ?",
+                (marker, kind),
+            )
+        await self.db.commit()
+        return cur.rowcount or 0
+
+    async def cancel_latest(self, kind: str | None = None) -> ScheduledItem | None:
+        items = await self.list_pending(kind)
+        if not items:
+            return None
+        # "Latest" meaning most-recently-created — that's the one a user just
+        # set, which is what they almost always want to undo.
+        if kind is None:
+            cur = await self.db.execute(
+                "SELECT id, kind, text, fires_at FROM scheduled "
+                "WHERE fired_at IS NULL ORDER BY id DESC LIMIT 1"
+            )
+        else:
+            cur = await self.db.execute(
+                "SELECT id, kind, text, fires_at FROM scheduled "
+                "WHERE fired_at IS NULL AND kind = ? ORDER BY id DESC LIMIT 1",
+                (kind,),
+            )
+        row = await cur.fetchone()
+        if row is None:
+            return None
+        item = ScheduledItem(
+            id=row[0],
+            kind=row[1],
+            text=row[2],
+            fires_at=datetime.fromisoformat(row[3]),
+        )
+        await self.db.execute(
+            "UPDATE scheduled SET fired_at = ? WHERE id = ?",
+            (datetime.now().isoformat(), item.id),
+        )
+        await self.db.commit()
+        return item

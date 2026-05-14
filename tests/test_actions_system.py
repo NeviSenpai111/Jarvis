@@ -116,3 +116,65 @@ async def test_run_shell_runs_allowlisted(ctx, fake_run, monkeypatch):
     ctx.config.actions.shell_allowlist = ["echo"]
     response = await RunShell().execute({"command": "echo hi"}, ctx)
     assert response.ok is True
+
+
+async def test_spawn_detached_uses_systemd_run_when_available(monkeypatch):
+    """_spawn_detached should prefer systemd-run so the app lives outside
+    our cgroup. Without this isolation, GUI apps leak logs into the
+    voiceassistant journal stream."""
+    from voiceassistant.actions import system
+
+    monkeypatch.setattr(system.shutil, "which", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+
+    captured: dict = {"argv": None}
+
+    class _FakeProc:
+        returncode = 0
+        pid = 999
+
+        async def communicate(self):
+            return b"", b""
+
+    async def _fake_exec(*argv, **kwargs):
+        captured["argv"] = argv
+        return _FakeProc()
+
+    monkeypatch.setattr(system.asyncio, "create_subprocess_exec", _fake_exec)
+
+    pid = await system._spawn_detached(["steam"])
+    assert pid == 999
+    argv = captured["argv"]
+    assert argv[0] == "systemd-run"
+    assert "--user" in argv
+    assert "--collect" in argv
+    # Steam comes after "--" separator.
+    sep = argv.index("--")
+    assert argv[sep + 1 :] == ("steam",)
+    # Env was forwarded.
+    setenvs = [a for a in argv if isinstance(a, str) and a.startswith("--setenv=")]
+    assert any("DISPLAY=:0" in s for s in setenvs)
+
+
+async def test_spawn_detached_falls_back_without_systemd_run(monkeypatch):
+    from voiceassistant.actions import system
+
+    monkeypatch.setattr(system.shutil, "which", lambda _: None)
+
+    captured: dict = {"argv": None, "kwargs": None}
+
+    class _FakeProc:
+        pid = 777
+
+    async def _fake_exec(*argv, **kwargs):
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return _FakeProc()
+
+    monkeypatch.setattr(system.asyncio, "create_subprocess_exec", _fake_exec)
+
+    pid = await system._spawn_detached(["steam"])
+    assert pid == 777
+    assert captured["argv"] == ("steam",)
+    assert captured["kwargs"].get("start_new_session") is True
